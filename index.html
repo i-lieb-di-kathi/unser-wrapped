@@ -1626,10 +1626,10 @@
                 voucherProof: "🗝️ Geheim-Tresor Gutschein (2309) wurde gerade eingelöst! ❤️"
             },
 
-            // Push-Nachrichten über deine gewählte App (discord, telegram, whatsapp, simplepush, pushover, custom)
+            // Push-Nachrichten über deine gewählte App (Discord Webhook fest hinterlegt)
             pushConfig: {
                 provider: "discord",
-                webhookUrl: "",
+                webhookUrl: "https://discord.com/api/webhooks/1585052870774882335/3Un3PRrZDE5N0PMH4QIj_aIf4QedQsDQrPZBMQXDyndvY0gr3QnmvYp3uEZWFVjo3qky",
                 key1: "",
                 key2: "",
                 singleKey: ""
@@ -1788,7 +1788,7 @@
             // Quiz 100%-Belohnung (Normal-Modus)
             quizReward: "🎁 Bonus-Gutschein: Ein Mal McDonalds oder Sushi bezahlen❤️",
 
-            // Geheimer Late-Night / Sexy Modus (durch Handy-Schütteln aktivierbar)
+            // Geheimer Late-Night / Sexy Modus (durch Handy-Schütteln im Hauptmenü aktivierbar)
             sexyTheme: {
                 slide1: {
                     title: "Wenn es spät wird, wird es heiß.",
@@ -2197,9 +2197,13 @@
             ...CONFIG.secretVault,
             ...loadJsonStorage(STORAGE_KEYS.normalVault, CONFIG.secretVault)
         };
+        const savedPushConfig = loadJsonStorage(STORAGE_KEYS.pushConfig, {});
         let pushConfigState = {
             ...CONFIG.pushConfig,
-            ...loadJsonStorage(STORAGE_KEYS.pushConfig, CONFIG.pushConfig)
+            ...savedPushConfig,
+            webhookUrl: (savedPushConfig.webhookUrl && savedPushConfig.webhookUrl.trim())
+                ? savedPushConfig.webhookUrl.trim()
+                : CONFIG.pushConfig.webhookUrl
         };
         let proofMsgsState = loadJsonStorage(STORAGE_KEYS.proofMsgs, CONFIG.proofMessages);
         let extraSecretsState = loadJsonStorage(STORAGE_KEYS.extraSecrets, CONFIG.extraSecrets);
@@ -2311,7 +2315,7 @@
 
         /**
          * =========================================================================
-         * 4. SECRETS TRACKER & NTFY PUSH BENACHRICHTIGUNGEN
+         * 4. SECRETS TRACKER & PUSH BENACHRICHTIGUNGEN (DISCORD / TELEGRAM / ETC.)
          * =========================================================================
          */
         function registerSecretFound(secretId) {
@@ -4395,6 +4399,7 @@
             const ok = await dispatchNtfyNotification("🔔 Test-Nachricht für den geheimen 1x-Snap!", "1x-Snap Test ✨", "high", "bell,kiss");
             statusEl.textContent = ok ? "✅ Test-Nachricht gesendet!" : "⚠️ Konnte nicht gesendet werden (Daten prüfen).";
         }
+
         function updatePushProviderUI(provider) {
             const urlWrap = document.getElementById("ed-push-url-wrap");
             const dualWrap = document.getElementById("ed-push-dual-wrap");
