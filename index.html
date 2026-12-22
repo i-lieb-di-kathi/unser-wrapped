@@ -126,7 +126,7 @@
         /* Slide Übergang */
         @keyframes slideFadeIn {
             from { opacity: 0; transform: translateY(10px) scale(0.985); }
-            to { opacity: 1; transform: translateY(0) scale(1); }
+            to { opacity: 1; transform: none; }
         }
         .slide-enter {
             animation: slideFadeIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
@@ -161,6 +161,13 @@
         }
         .leaflet-control-attribution {
             display: none !important;
+        }
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
         }
 
         /* Custom Scrollbar für Modals */
@@ -393,24 +400,26 @@
                 </section>
 
                 <!-- SLIDE 5: UNSERE ORTE (MINI-MAP) -->
-                <section class="story-slide hidden flex-1 flex flex-col justify-between slide-enter" data-slide="4">
-                    <div class="mt-2">
+                <section class="story-slide hidden flex-1 min-h-0 flex flex-col justify-between slide-enter" data-slide="4">
+                    <div class="mt-2 shrink-0">
                         <span id="s5-badge" class="inline-block px-3 py-1 rounded-full bg-emerald-400/15 border border-emerald-400/30 text-emerald-300 text-xs font-bold mb-2">
                             📍 Unsere Orte
                         </span>
-                        <h2 id="s5-title" class="text-2xl sm:text-3xl font-black tracking-tight text-white">
+                        <h2 id="s5-title" class="text-3xl font-black tracking-tight text-white">
                             Wo wir bisher gechillt haben.
                         </h2>
                         <p class="text-slate-400 text-xs mt-1">Tippe auf einen Pin oder wähle unten einen Spot.</p>
                     </div>
 
-                    <!-- Interaktive Karte -->
-                    <div id="map-wrapper" class="my-3 flex-1 min-h-[240px] rounded-3xl overflow-hidden border border-slate-800 relative z-20 shadow-lg">
-                        <div id="wrapped-map" class="w-full h-full min-h-[240px]"></div>
+                    <!-- Interaktive Karte (füllt den gesamten Rahmen ohne schwarzen Rand darunter) -->
+                    <div id="map-wrapper" class="my-3 flex-1 min-h-[260px] rounded-3xl overflow-hidden border border-slate-800 relative z-20 shadow-lg bg-slate-900">
+                        <div id="wrapped-map" class="absolute inset-0 w-full h-full"></div>
                     </div>
 
                     <!-- Schnell-Auswahl Pills für die Pins -->
-                    <div id="map-places-pills" class="flex gap-2 overflow-x-auto pb-1 z-20"></div>
+                    <div id="map-places-pills" class="flex gap-2 overflow-x-auto pb-1.5 z-20 shrink-0 no-scrollbar"></div>
+
+                    <div class="text-center text-xs text-slate-500 pt-1 shrink-0">Weiter tippen 👉</div>
                 </section>
 
                 <!-- SLIDE 6: VIBE-CHECK SAMMELKARTE -->
@@ -2461,7 +2470,8 @@
             document.getElementById("story-step-label").textContent = `${idx + 1} / ${TOTAL_SLIDES}`;
 
             if (idx === 4) {
-                setTimeout(() => initOrUpdateMap(), 80);
+                initOrUpdateMap();
+                setTimeout(() => initOrUpdateMap(true), 380);
             }
             if (idx === 6) {
                 setTimeout(() => initScratchCard(), 80);
@@ -2470,34 +2480,35 @@
 
         function setupStoryTapAndSwipe() {
             const zone = document.getElementById("story-touch-zone");
+            if (!zone) return;
+
             let touchStartX = 0;
             let touchStartY = 0;
 
             zone.addEventListener("touchstart", (e) => {
-                if (e.touches && e.touches[0]) {
-                    touchStartX = e.touches[0].clientX;
-                    touchStartY = e.touches[0].clientY;
-                }
+                if (!e.touches || !e.touches[0]) return;
+                touchStartX = e.touches[0].clientX;
+                touchStartY = e.touches[0].clientY;
             }, { passive: true });
 
             zone.addEventListener("touchend", (e) => {
                 if (!e.changedTouches || !e.changedTouches[0]) return;
-                if (currentSlide === 4 || currentSlide === 6) return;
+                if (e.target.closest("button, input, textarea, select, #wrapped-map, #map-places-pills, #scratch-box")) return;
                 const dx = e.changedTouches[0].clientX - touchStartX;
                 const dy = e.changedTouches[0].clientY - touchStartY;
-                if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy)) {
+                if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.3) {
                     if (dx < 0) goToSlide(currentSlide + 1);
                     else goToSlide(currentSlide - 1);
                 }
             }, { passive: true });
 
             zone.addEventListener("click", (e) => {
-                if (e.target.closest("button, input, textarea, select, #wrapped-map, #scratch-box, #live-timer-card, #vibe-card-box, .word-chip")) {
+                if (e.target.closest("button, input, textarea, select, a, #wrapped-map, #map-places-pills, #scratch-box, #live-timer-card, #vibe-card-box, #chat-words-container, #insider-popup-box")) {
                     return;
                 }
                 const rect = zone.getBoundingClientRect();
-                const clickX = e.clientX - rect.left;
-                if (clickX < rect.width * 0.28) {
+                const relX = (e.clientX - rect.left) / rect.width;
+                if (relX < 0.32) {
                     goToSlide(currentSlide - 1);
                 } else {
                     goToSlide(currentSlide + 1);
@@ -2506,35 +2517,44 @@
         }
 
         function updateLiveTimer() {
-            const startMs = Date.parse(CONFIG.anniversaryISO);
+            const startMs = new Date(CONFIG.anniversaryISO).getTime();
             const now = new Date();
             const diffMs = Math.max(0, now.getTime() - startMs);
 
             const totalSecs = Math.floor(diffMs / 1000);
-            const days = Math.floor(totalSecs / 86400);
-            const hours = Math.floor((totalSecs % 86400) / 3600);
-            const mins = Math.floor((totalSecs % 3600) / 60);
+            const totalMins = Math.floor(totalSecs / 60);
+            const totalHours = Math.floor(totalMins / 60);
+            const days = Math.floor(totalHours / 24);
+            const hours = totalHours % 24;
+            const mins = totalMins % 60;
             const secs = totalSecs % 60;
 
-            document.getElementById("timer-days").textContent = days.toLocaleString("de-DE");
-            document.getElementById("timer-hours").textContent = String(hours).padStart(2, "0");
-            document.getElementById("timer-mins").textContent = String(mins).padStart(2, "0");
-            document.getElementById("timer-secs").textContent = String(secs).padStart(2, "0");
+            const daysEl = document.getElementById("timer-days");
+            const hoursEl = document.getElementById("timer-hours");
+            const minsEl = document.getElementById("timer-mins");
+            const secsEl = document.getElementById("timer-secs");
 
-            const altVal = document.getElementById("timer-alt-value");
-            const altLbl = document.getElementById("timer-alt-label");
-            if (timerFormatIdx === 1) {
-                altVal.textContent = Math.floor(totalSecs / 60).toLocaleString("de-DE");
-                altLbl.textContent = "Gesamte Minuten zusammen ⏳";
-            } else if (timerFormatIdx === 2) {
-                altVal.textContent = Math.floor(totalSecs / 3600).toLocaleString("de-DE");
-                altLbl.textContent = "Gesamte Stunden zusammen ✨";
-            } else if (timerFormatIdx === 3) {
-                altVal.textContent = Math.floor(totalSecs * 1.25).toLocaleString("de-DE");
-                altLbl.textContent = "Geschätzte gemeinsame Herzschläge 💓";
+            if (daysEl) daysEl.textContent = days.toLocaleString("de-DE");
+            if (hoursEl) hoursEl.textContent = String(hours).padStart(2, "0");
+            if (minsEl) minsEl.textContent = String(mins).padStart(2, "0");
+            if (secsEl) secsEl.textContent = String(secs).padStart(2, "0");
+
+            const altValEl = document.getElementById("timer-alt-value");
+            const altLabelEl = document.getElementById("timer-alt-label");
+            if (altValEl && altLabelEl) {
+                if (timerFormatIdx === 1) {
+                    altValEl.textContent = totalHours.toLocaleString("de-DE");
+                    altLabelEl.textContent = "Gesamte Stunden zusammen";
+                } else if (timerFormatIdx === 2) {
+                    altValEl.textContent = totalMins.toLocaleString("de-DE");
+                    altLabelEl.textContent = "Gesamte Minuten zusammen";
+                } else if (timerFormatIdx === 3) {
+                    altValEl.textContent = totalSecs.toLocaleString("de-DE");
+                    altLabelEl.textContent = "Gesamte Sekunden zusammen";
+                }
             }
 
-            // Magische Uhrzeit prüfen (23:09 oder 16:00)
+            // Magische Uhrzeit-Überraschung um 23:09 oder 16:00 Uhr
             const hhmm = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
             if ((hhmm === "23:09" || hhmm === "16:00") && lastTimingTriggered !== hhmm) {
                 lastTimingTriggered = hhmm;
@@ -2555,10 +2575,9 @@
                 altEl.classList.remove("hidden");
             }
             updateLiveTimer();
-            playTone(620, 0.06);
+            playTone(620, 0.06, "sine", 0.03);
         }
 
-        // 3x Tippen auf den Timer zeigt das Codewort für den aktuellen Modus an
         function handleTimerCardTap(e) {
             if (e && e.target.closest("button")) return;
             timerTapCount++;
@@ -2567,180 +2586,37 @@
 
             if (timerTapCount >= 3) {
                 timerTapCount = 0;
-                const codeBox = document.getElementById("timer-raw-code-output");
-                const codeVal = document.getElementById("timer-raw-code-value");
-                const activeCode = isSexyTheme
+                const code = isSexyTheme
                     ? ((sexyThemeSettings.safe && sexyThemeSettings.safe.code) || CONFIG.sexyTheme.safe.code)
                     : (normalVaultState.code || CONFIG.secretVault.code);
-                codeVal.textContent = activeCode;
-                codeBox.classList.remove("hidden");
+                const outBox = document.getElementById("timer-raw-code-output");
+                const valEl = document.getElementById("timer-raw-code-value");
+                if (outBox && valEl) {
+                    valEl.textContent = code;
+                    outBox.classList.remove("hidden");
+                }
                 registerSecretFound("timerCode");
                 playSuccessChord();
             }
         }
 
-        let emojiRainDrops = [];
-        let emojiRainRafId = null;
-        let emojiRainLastTime = 0;
-        const emojiSpriteCache = new Map();
-
-        // Jedes Emoji einmalig als fertige Grafik cachen (verhindert Lag durch fillText pro Frame)
-        function getEmojiSprite(emoji) {
-            if (emojiSpriteCache.has(emoji)) {
-                return emojiSpriteCache.get(emoji);
-            }
-            const spriteSize = 72;
-            const offscreen = document.createElement("canvas");
-            offscreen.width = spriteSize;
-            offscreen.height = spriteSize;
-            const octx = offscreen.getContext("2d");
-            octx.textAlign = "center";
-            octx.textBaseline = "middle";
-            octx.font = `54px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`;
-            octx.fillText(emoji, spriteSize / 2, spriteSize / 2 + 2);
-            emojiSpriteCache.set(emoji, offscreen);
-            return offscreen;
-        }
-
-        function startEmojiRainLoop() {
-            if (emojiRainRafId !== null) return;
-            const canvas = document.getElementById("emoji-rain-canvas");
-            if (!canvas) return;
-            const ctx = canvas.getContext("2d");
-            emojiRainLastTime = performance.now();
-
-            function step(now) {
-                const dt = Math.min(0.05, (now - emojiRainLastTime) / 1000);
-                emojiRainLastTime = now;
-
-                const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
-                const w = window.innerWidth;
-                const h = window.innerHeight;
-                const targetW = Math.floor(w * dpr);
-                const targetH = Math.floor(h * dpr);
-                if (canvas.width !== targetW || canvas.height !== targetH) {
-                    canvas.width = targetW;
-                    canvas.height = targetH;
-                }
-
-                ctx.setTransform(1, 0, 0, 1, 0, 0);
-                ctx.clearRect(0, 0, targetW, targetH);
-
-                for (let i = emojiRainDrops.length - 1; i >= 0; i--) {
-                    const d = emojiRainDrops[i];
-                    d.age += dt;
-                    d.y += d.vy * dt;
-                    d.rotation += d.vRot * dt;
-
-                    const swayX = Math.sin(d.age * d.swayFreq + d.swayPhase) * d.swayAmp;
-                    const drawX = d.x + swayX;
-
-                    let alpha = d.maxAlpha;
-                    if (d.y < 45) {
-                        alpha *= Math.max(0, (d.y + 35) / 80);
-                    } else if (d.y > h - 85) {
-                        alpha *= Math.max(0, (h + 25 - d.y) / 110);
-                    }
-
-                    if (d.y > h + 45) {
-                        emojiRainDrops.splice(i, 1);
-                        continue;
-                    }
-
-                    const scale = (d.size / 72) * dpr;
-                    const cos = Math.cos(d.rotation) * scale;
-                    const sin = Math.sin(d.rotation) * scale;
-
-                    ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
-                    ctx.setTransform(cos, sin, -sin, cos, drawX * dpr, d.y * dpr);
-                    ctx.drawImage(d.sprite, -36, -36);
-                }
-
-                ctx.setTransform(1, 0, 0, 1, 0, 0);
-                ctx.globalAlpha = 1;
-
-                if (emojiRainDrops.length > 0) {
-                    emojiRainRafId = requestAnimationFrame(step);
-                } else {
-                    ctx.clearRect(0, 0, targetW, targetH);
-                    emojiRainRafId = null;
-                }
-            }
-
-            emojiRainRafId = requestAnimationFrame(step);
-        }
-
-        function triggerEmojiRain(e) {
-            if (e) e.stopPropagation();
-            registerSecretFound("emojiRain");
-            playSuccessChord();
-
-            const rawEmojis = (document.getElementById("snap-emoji")?.textContent || (isSexyTheme ? "💋🔥" : "❤️😍")).trim();
-            let emojiList = [];
-            if (typeof Intl !== "undefined" && Intl.Segmenter) {
-                const segmenter = new Intl.Segmenter("de", { granularity: "grapheme" });
-                emojiList = [...segmenter.segment(rawEmojis)].map(s => s.segment.trim()).filter(Boolean);
-            } else {
-                const matches = rawEmojis.match(/\p{Extended_Pictographic}(?:\uFE0F|\u200D\p{Extended_Pictographic})*/gu);
-                emojiList = matches || [];
-            }
-            if (emojiList.length === 0) {
-                emojiList = isSexyTheme ? ["💋", "🔥"] : ["❤️", "😍"];
-            }
-
-            const sprites = emojiList.map(getEmojiSprite);
-            const w = window.innerWidth;
-            const spawnCount = 30;
-
-            for (let i = 0; i < spawnCount; i++) {
-                const depth = Math.random();
-                const size = Math.round(22 + depth * 15);
-                const vy = 210 + depth * 185 + Math.random() * 40;
-
-                emojiRainDrops.push({
-                    sprite: sprites[i % sprites.length],
-                    x: 24 + Math.random() * Math.max(40, w - 48),
-                    y: -25 - Math.random() * 280,
-                    vy,
-                    size,
-                    maxAlpha: 0.8 + depth * 0.2,
-                    swayAmp: 8 + Math.random() * 14,
-                    swayFreq: 1.9 + Math.random() * 1.4,
-                    swayPhase: Math.random() * Math.PI * 2,
-                    rotation: (Math.random() - 0.5) * 0.4,
-                    vRot: (Math.random() - 0.5) * 1.1,
-                    age: 0
-                });
-            }
-
-            if (emojiRainDrops.length > 75) {
-                emojiRainDrops.splice(0, emojiRainDrops.length - 75);
-            }
-
-            startEmojiRainLoop();
-        }
-
-        /**
-         * =========================================================================
-         * 7. ANSICHTEN-WECHSEL & INHALTE RENDERN (NORMAL VS. SEXY / LATE-NIGHT)
-         * =========================================================================
-         */
         function switchView(viewName) {
-            const views = {
-                wrapped: document.getElementById("view-wrapped"),
-                hub: document.getElementById("view-hub"),
-                quiz: document.getElementById("view-quiz")
-            };
-            Object.entries(views).forEach(([key, el]) => {
+            const views = ["wrapped", "hub", "quiz"];
+            views.forEach((v) => {
+                const el = document.getElementById(`view-${v}`);
                 if (!el) return;
-                if (key === viewName) {
+                if (v === viewName) {
                     el.classList.remove("hidden");
+                    el.classList.remove("slide-enter");
+                    void el.offsetWidth;
+                    el.classList.add("slide-enter");
                 } else {
                     el.classList.add("hidden");
                 }
             });
-            if (viewName === "hub") {
-                updateSecretsCounterUI();
+
+            if (viewName === "wrapped" && currentSlide === 4) {
+                setTimeout(() => initOrUpdateMap(true), 120);
             }
         }
 
@@ -2750,172 +2626,219 @@
         }
 
         function finishWrappedStory() {
-            const modeKey = isSexyTheme ? "sexy" : "normal";
-            storyCompletedByMode[modeKey] = true;
+            storyCompletedByMode[isSexyTheme ? "sexy" : "normal"] = true;
             switchView("hub");
-            renderActiveThemeContent();
+        }
+
+        /**
+         * =========================================================================
+         * 7. RENDERING FÜR NORMAL- & LATE-NIGHT-MODUS + EMOJI-REGEN
+         * =========================================================================
+         */
+        function escapeHtml(str) {
+            return String(str ?? "")
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#39;");
+        }
+
+        function showChatWordInsider(idx) {
+            const words = isSexyTheme ? sexyThemeSettings.topWords : normalContentState.chatHighlights.topWords;
+            const item = words && words[idx];
+            const box = document.getElementById("insider-popup-box");
+            if (!item || !box) return;
+            document.getElementById("insider-popup-title").textContent = `„${item.word}“ (${item.count})`;
+            document.getElementById("insider-popup-text").textContent = item.note || "";
+            box.classList.remove("hidden");
+            playTone(600, 0.06, "sine", 0.03);
         }
 
         function renderActiveThemeContent() {
-            const body = document.body;
-            if (isSexyTheme) {
-                body.classList.add("sexy-theme");
-            } else {
-                body.classList.remove("sexy-theme");
-            }
-
-            const sx = sexyThemeSettings;
-            const norm = normalContentState;
-            const modeKey = isSexyTheme ? "sexy" : "normal";
+            document.body.classList.toggle("sexy-theme", isSexyTheme);
 
             // Slide 1
-            document.getElementById("s1-badge").textContent = isSexyTheme ? "🔥 Late-Night Edition 18+" : "🎄 Unser Wrapped 2026";
-            document.getElementById("s1-title").textContent = isSexyTheme
-                ? (sx.slide1?.title || CONFIG.sexyTheme.slide1.title)
-                : (normalSlideTitles.s1 || CONFIG.slideTitles.s1);
-            document.getElementById("s1-subtitle").innerHTML = isSexyTheme
-                ? (sx.slide1?.subtitle || CONFIG.sexyTheme.slide1.subtitle)
-                : `Seit dem <span class="text-white font-semibold">23. September 2026 (~16:00 Uhr)</span> läuft unsere gemeinsame Zeit.`;
-            document.getElementById("timer-mode-badge").textContent = isSexyTheme ? "🔥 Late-Night Zähler" : "⏱️ Live-Zähler";
+            const s1Badge = document.getElementById("s1-badge");
+            const s1Title = document.getElementById("s1-title");
+            const s1Sub = document.getElementById("s1-subtitle");
+            const timerBadge = document.getElementById("timer-mode-badge");
+            if (isSexyTheme) {
+                s1Badge.textContent = "🔥 Late-Night Wrapped 2026";
+                s1Title.textContent = sexyThemeSettings.slide1?.title || CONFIG.sexyTheme.slide1.title;
+                s1Sub.textContent = sexyThemeSettings.slide1?.subtitle || CONFIG.sexyTheme.slide1.subtitle;
+                timerBadge.textContent = "🔥 Late-Night Timer";
+            } else {
+                s1Badge.textContent = "🎄 Unser Wrapped 2026";
+                s1Title.textContent = normalSlideTitles.s1 || CONFIG.slideTitles.s1;
+                s1Sub.innerHTML = 'Seit dem <span class="text-white font-semibold">23. September 2026 (~16:00 Uhr)</span> läuft unsere gemeinsame Zeit.';
+                timerBadge.textContent = "⏱️ Live-Zähler";
+            }
 
             // Slide 2: Snapchat
-            const snapData = isSexyTheme ? (sx.snapchat || CONFIG.sexyTheme.snapchat) : (norm.snapchat || CONFIG.snapchat);
-            document.getElementById("s2-badge").textContent = isSexyTheme ? "🥵 Abend-Snaps" : "👻 Snapchat-Rückblick";
-            document.getElementById("s2-title").textContent = isSexyTheme
-                ? (sx.slideTitles?.s2 || CONFIG.sexyTheme.slideTitles.s2)
-                : (normalSlideTitles.s2 || CONFIG.slideTitles.s2);
-            document.getElementById("s2-snap-label").textContent = isSexyTheme
-                ? "Abend- & Nacht-Snaps (21:00 – 00:00)"
-                : "Gesendete & empfangene Snaps";
-            document.getElementById("snap-total").textContent = snapData.totalSnaps;
-            document.getElementById("snap-note").textContent = snapData.note;
-            document.getElementById("snap-her-pct").textContent = `${snapData.herPercent}%`;
-            document.getElementById("snap-him-pct").textContent = `${snapData.himPercent}%`;
-            document.getElementById("snap-bar-her").style.width = `${snapData.herPercent}%`;
-            document.getElementById("snap-bar-him").style.width = `${snapData.himPercent}%`;
-            document.getElementById("snap-peak").textContent = snapData.peakTime;
-            document.getElementById("snap-emoji").textContent = snapData.topEmoji;
+            const snapD = isSexyTheme ? sexyThemeSettings.snapchat : normalContentState.snapchat;
+            const titlesD = isSexyTheme ? (sexyThemeSettings.slideTitles || CONFIG.sexyTheme.slideTitles) : normalSlideTitles;
+            document.getElementById("s2-badge").textContent = isSexyTheme ? "💋 Late-Night Snaps" : "👻 Snapchat-Rückblick";
+            document.getElementById("s2-title").textContent = titlesD.s2 || "";
+            document.getElementById("s2-snap-label").textContent = isSexyTheme ? "Snaps abends & nachts" : "Gesendete & empfangene Snaps";
+            document.getElementById("snap-total").textContent = snapD.totalSnaps || "";
+            document.getElementById("snap-note").textContent = snapD.note || "";
+            const herPct = Number(snapD.herPercent) || 51;
+            const himPct = Number(snapD.himPercent) || 49;
+            document.getElementById("snap-her-pct").textContent = `${herPct}%`;
+            document.getElementById("snap-him-pct").textContent = `${himPct}%`;
+            document.getElementById("snap-bar-her").style.width = `${herPct}%`;
+            document.getElementById("snap-bar-him").style.width = `${himPct}%`;
+            document.getElementById("snap-peak").textContent = snapD.peakTime || "";
+            document.getElementById("snap-emoji").textContent = snapD.topEmoji || "❤️😍";
 
             // Slide 3: TikTok
-            const ttData = isSexyTheme ? (sx.tiktok || CONFIG.sexyTheme.tiktok) : (norm.tiktok || CONFIG.tiktok);
-            document.getElementById("s3-badge").textContent = isSexyTheme ? "💋 Late-Night TikTok" : "🎵 TikTok-Feed";
-            document.getElementById("s3-title").textContent = isSexyTheme
-                ? (sx.slideTitles?.s3 || CONFIG.sexyTheme.slideTitles.s3)
-                : (normalSlideTitles.s3 || CONFIG.slideTitles.s3);
-            document.getElementById("s3-tt-label").textContent = isSexyTheme ? "Abend-TikToks" : "Geschickte TikToks";
-            document.getElementById("s3-msg-label").textContent = isSexyTheme ? "Abend-Nachrichten" : "Gesendete Nachrichten";
-            document.getElementById("tt-total").textContent = ttData.totalVideos;
-            document.getElementById("tt-messages").textContent = ttData.sentMessages;
-            document.getElementById("tt-subtitle").textContent = ttData.subtitle;
-            document.getElementById("tt-spammer").textContent = ttData.spammerText;
-            document.getElementById("tt-peak").textContent = ttData.peakTime;
-            document.getElementById("tt-reaction").textContent = ttData.topReaction;
+            const ttD = isSexyTheme ? sexyThemeSettings.tiktok : normalContentState.tiktok;
+            document.getElementById("s3-badge").textContent = isSexyTheme ? "🔥 Late-Night TikToks" : "🎵 TikTok-Feed";
+            document.getElementById("s3-title").textContent = titlesD.s3 || "";
+            document.getElementById("s3-tt-label").textContent = isSexyTheme ? "Late-Night TikToks" : "Geschickte TikToks";
+            document.getElementById("tt-total").textContent = ttD.totalVideos || "";
+            document.getElementById("s3-msg-label").textContent = isSexyTheme ? "Late-Night Nachrichten" : "Gesendete Nachrichten";
+            document.getElementById("tt-messages").textContent = ttD.sentMessages || "";
+            document.getElementById("tt-subtitle").textContent = ttD.subtitle || "";
+            document.getElementById("tt-spammer").textContent = ttD.spammerText || "";
+            document.getElementById("tt-peak").textContent = ttD.peakTime || "";
+            document.getElementById("tt-reaction").textContent = ttD.topReaction || "";
 
             // Slide 4: Chat-Highlights & Insider
-            document.getElementById("s4-badge").textContent = isSexyTheme ? "🔥 Late-Night Wörter" : "💬 Chat-Highlights";
-            document.getElementById("s4-title").textContent = isSexyTheme
-                ? (sx.slideTitles?.s4 || CONFIG.sexyTheme.slideTitles.s4)
-                : (normalSlideTitles.s4 || CONFIG.slideTitles.s4);
+            document.getElementById("s4-badge").textContent = isSexyTheme ? "🥵 Geheime Wörter" : "💬 Chat-Highlights";
+            document.getElementById("s4-title").textContent = titlesD.s4 || "";
+            document.getElementById("insider-popup-box").classList.add("hidden");
 
-            const words = isSexyTheme ? (sx.topWords || CONFIG.sexyTheme.topWords) : (norm.chatHighlights?.topWords || CONFIG.chatHighlights.topWords);
-            const quotes = isSexyTheme ? (sx.quotes || CONFIG.sexyTheme.quotes) : (norm.chatHighlights?.quotes || CONFIG.chatHighlights.quotes);
-            const insiderBox = document.getElementById("insider-popup-box");
-            insiderBox.classList.add("hidden");
-
-            const wordsContainer = document.getElementById("chat-words-container");
-            wordsContainer.innerHTML = words.map((item, idx) => `
-                <button type="button" onclick="showWordInsider(${idx})" class="word-chip px-3 py-1.5 rounded-2xl bg-night hover:bg-surfaceLight border border-slate-700/90 hover:border-violet-400/50 text-xs font-bold text-white transition-all active:scale-95 flex items-center gap-1.5">
-                    <span>${escapeHtml(item.word)}</span>
-                    <span class="text-[11px] font-extrabold ${isSexyTheme ? 'text-pink-400' : 'text-amberAccent'}">${escapeHtml(item.count)}</span>
+            const words = isSexyTheme ? sexyThemeSettings.topWords : normalContentState.chatHighlights.topWords;
+            document.getElementById("chat-words-container").innerHTML = (words || []).map((w, idx) => `
+                <button type="button" onclick="showChatWordInsider(${idx})" class="px-3 py-1.5 rounded-2xl bg-night hover:bg-surfaceLight border border-slate-700/90 hover:border-violet-400/50 text-xs font-bold text-white transition-all active:scale-95 flex items-center gap-1.5">
+                    <span>${escapeHtml(w.word)}</span>
+                    <span class="text-[11px] font-extrabold text-amberAccent">${escapeHtml(w.count)}</span>
                 </button>
             `).join("");
 
-            const quotesContainer = document.getElementById("chat-quotes-container");
-            quotesContainer.innerHTML = quotes.map(q => `
+            const quotes = isSexyTheme ? sexyThemeSettings.quotes : normalContentState.chatHighlights.quotes;
+            document.getElementById("chat-quotes-container").innerHTML = (quotes || []).map((q) => `
                 <div class="bg-surface border border-slate-800 rounded-2xl p-3.5">
-                    <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-0.5">${escapeHtml(q.sender)}</div>
-                    <div class="text-sm font-bold text-white">${escapeHtml(q.text)}</div>
+                    <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">${escapeHtml(q.sender)}</div>
+                    <div class="text-xs sm:text-sm font-bold text-white">${escapeHtml(q.text)}</div>
                 </div>
             `).join("");
 
-            // Slide 5: Orte
-            document.getElementById("s5-badge").textContent = isSexyTheme ? "📍 Heiße Spots" : "📍 Unsere Orte";
-            document.getElementById("s5-title").textContent = isSexyTheme
-                ? (sx.slideTitles?.s5 || CONFIG.sexyTheme.slideTitles.s5)
-                : (normalSlideTitles.s5 || CONFIG.slideTitles.s5);
+            // Slide 5: Karte
+            document.getElementById("s5-badge").textContent = isSexyTheme ? "💋 Geheime Spots" : "📍 Unsere Orte";
+            document.getElementById("s5-title").textContent = titlesD.s5 || "";
             if (currentSlide === 4) {
                 initOrUpdateMap();
             }
 
-            // Slide 6: Vibe-Card
-            const vibeData = isSexyTheme ? (sx.vibe || CONFIG.sexyTheme.vibe) : (norm.vibe || CONFIG.vibe);
+            // Slide 6: Vibe-Check
+            const vibeD = isSexyTheme ? sexyThemeSettings.vibe : normalContentState.vibe;
             document.getElementById("s6-badge").textContent = isSexyTheme ? "🔥 Late-Night Vibe" : "⚡ Euer Vibe-Check";
-            document.getElementById("s6-title").textContent = isSexyTheme
-                ? (sx.slideTitles?.s6 || CONFIG.sexyTheme.slideTitles.s6)
-                : (normalSlideTitles.s6 || CONFIG.slideTitles.s6);
-            document.getElementById("vibe-card-type").textContent = vibeData.cardType;
-            document.getElementById("vibe-card-title").textContent = vibeData.title;
-            document.getElementById("vibe-summary").textContent = vibeData.summary;
-            document.getElementById("vibe-badges").innerHTML = (vibeData.badges || []).map(b => `
-                <span class="px-2.5 py-1 rounded-full bg-night/80 border border-slate-700/80 text-[11px] font-semibold text-slate-200">${escapeHtml(b)}</span>
+            document.getElementById("s6-title").textContent = titlesD.s6 || "";
+            document.getElementById("vibe-card-type").textContent = vibeD.cardType || "";
+            document.getElementById("vibe-card-title").textContent = vibeD.title || "";
+            document.getElementById("vibe-summary").textContent = vibeD.summary || "";
+            document.getElementById("vibe-badges").innerHTML = (vibeD.badges || []).map((b) => `
+                <span class="px-2.5 py-1 rounded-full bg-night/85 border border-slate-700/80 text-[11px] font-semibold text-slate-200">
+                    ${escapeHtml(b)}
+                </span>
             `).join("");
 
             // Slide 7: Rubbellos
-            const scratchData = isSexyTheme ? (sx.scratchReward || CONFIG.sexyTheme.scratchReward) : (norm.scratchReward || CONFIG.scratchReward);
+            const scrD = isSexyTheme ? sexyThemeSettings.scratchReward : normalContentState.scratchReward;
             document.getElementById("s7-badge").textContent = isSexyTheme ? "💋 18+ Finale" : "🎁 Weihnachts-Finale";
-            document.getElementById("s7-title").textContent = isSexyTheme
-                ? (sx.slideTitles?.s7 || CONFIG.sexyTheme.slideTitles.s7)
-                : (normalSlideTitles.s7 || CONFIG.slideTitles.s7);
+            document.getElementById("s7-title").textContent = titlesD.s7 || "";
             document.getElementById("scratch-reward-emoji").textContent = isSexyTheme ? "💋🔥🎟️" : "🎄🎟️✨";
-            document.getElementById("scratch-reward-title").textContent = scratchData.title;
-            document.getElementById("scratch-reward-desc").textContent = scratchData.desc;
-
-            // Hub Startseite anpassen
-            document.getElementById("hub-badge").innerHTML = isSexyTheme
-                ? "<span>🔥 Late-Night Edition</span>"
-                : "<span>🎄 Frohe Weihnachten 2026</span>";
-            document.getElementById("hub-title").textContent = isSexyTheme ? "Late-Night Wrapped 💋" : "Unser Wrapped";
-            document.getElementById("hub-card1-emoji").textContent = isSexyTheme ? "🔥" : "✨";
-            document.getElementById("hub-card1-title").textContent = isSexyTheme
-                ? (storyCompletedByMode.sexy ? "Late-Night Wrapped nochmal ansehen" : "Late-Night Wrapped ansehen")
-                : (storyCompletedByMode.normal ? "Wrapped nochmal ansehen" : "Wrapped ansehen");
-            document.getElementById("hub-card1-desc").textContent = isSexyTheme
-                ? "Deine Abend-Snaps, Late-Night TikToks, heiße Spots auf der Karte und dein 18+ Rubbellos."
-                : "Euer Live-Timer, Snapchat- & TikTok-Stats, eure Orte auf der Karte und das Rubbellos.";
-            document.getElementById("hub-card2-emoji").textContent = isSexyTheme ? "🥵" : "🧠";
-            document.getElementById("hub-card2-title").textContent = isSexyTheme ? "Late-Night Quiz starten" : "Beziehungs-Quiz starten";
-            document.getElementById("hub-vault-emoji").textContent = isSexyTheme ? "💋" : "🗝️";
-            document.getElementById("hub-vault-title").textContent = isSexyTheme ? "Sexy Safe öffnen" : "Hast du einen Geheim-Code?";
-            document.getElementById("hub-vault-desc").textContent = isSexyTheme
-                ? "Codewort eingeben für Wunsch-Gutschein & 1x-Snap"
-                : "Codewort eingeben & versteckte Nachricht öffnen";
-
-            syncScratchActionUI();
+            document.getElementById("scratch-reward-title").textContent = scrD.title || "";
+            document.getElementById("scratch-reward-desc").textContent = scrD.desc || "";
             if (currentSlide === 6) {
                 initScratchCard();
             }
+
+            // Startseite (Hub)
+            document.getElementById("hub-badge").innerHTML = isSexyTheme
+                ? "<span>🔥 Late-Night Edition 18+</span>"
+                : "<span>🎄 Frohe Weihnachten 2026</span>";
+            document.getElementById("hub-title").textContent = isSexyTheme ? "Late-Night Wrapped" : "Unser Wrapped";
+            document.getElementById("hub-subtitle").textContent = isSexyTheme
+                ? "Geheimer Modus aktiv • Schütteln zum Zurückwechseln"
+                : "Seit dem 23. September 2026 • Bereit für dein Weihnachts-Special?";
+            document.getElementById("hub-card1-emoji").textContent = isSexyTheme ? "🔥" : "✨";
+            document.getElementById("hub-card1-title").textContent = isSexyTheme ? "Late-Night Story ansehen" : "Wrapped nochmal ansehen";
+            document.getElementById("hub-card2-emoji").textContent = isSexyTheme ? "💋" : "🧠";
+            document.getElementById("hub-card2-title").textContent = isSexyTheme ? "18+ Late-Night Quiz starten" : "Beziehungs-Quiz starten";
+            document.getElementById("hub-vault-emoji").textContent = isSexyTheme ? "💋" : "🗝️";
+            document.getElementById("hub-vault-title").textContent = isSexyTheme ? "Sexy Safe öffnen" : "Hast du einen Geheim-Code?";
+            document.getElementById("hub-vault-desc").textContent = isSexyTheme
+                ? "1x-Snap & Wunsch-Gutschein mit Code freischalten"
+                : "Codewort eingeben & versteckte Nachricht öffnen";
         }
 
-        function escapeHtml(str) {
-            return String(str || "")
-                .replace(/&/g, "&amp;")
-                .replace(/</g, "&lt;")
-                .replace(/>/g, "&gt;")
-                .replace(/"/g, "&quot;");
-        }
+        let emojiRainParticles = [];
+        let emojiRainAnimId = null;
 
-        function showWordInsider(idx) {
-            const words = isSexyTheme
-                ? (sexyThemeSettings.topWords || CONFIG.sexyTheme.topWords)
-                : (normalContentState.chatHighlights?.topWords || CONFIG.chatHighlights.topWords);
-            const item = words[idx];
-            if (!item) return;
+        function triggerEmojiRain(e) {
+            if (e) e.stopPropagation();
+            const canvas = document.getElementById("emoji-rain-canvas");
+            if (!canvas) return;
 
-            const box = document.getElementById("insider-popup-box");
-            document.getElementById("insider-popup-title").textContent = `💬 „${item.word}“ (${item.count})`;
-            document.getElementById("insider-popup-text").textContent = item.note || "Eines eurer Lieblingswörter!";
-            box.classList.remove("hidden");
-            playTone(640, 0.08, "sine", 0.04);
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            const w = window.innerWidth;
+            const h = window.innerHeight;
+            canvas.width = w * dpr;
+            canvas.height = h * dpr;
+
+            const ctx = canvas.getContext("2d");
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+            const pool = isSexyTheme ? ["💋", "🔥", "🥵", "❤️", "😈"] : ["❤️", "😍", "✨", "🎄", "🥰"];
+            for (let i = 0; i < 36; i++) {
+                emojiRainParticles.push({
+                    emoji: pool[Math.floor(Math.random() * pool.length)],
+                    x: Math.random() * w,
+                    y: -30 - Math.random() * 240,
+                    vy: 3.2 + Math.random() * 3.8,
+                    vx: (Math.random() - 0.5) * 1.6,
+                    size: 22 + Math.random() * 14,
+                    rot: (Math.random() - 0.5) * 0.5,
+                    vRot: (Math.random() - 0.5) * 0.04
+                });
+            }
+
+            playTone(680, 0.09, "sine", 0.04);
+
+            if (emojiRainAnimId) return;
+            function step() {
+                ctx.clearRect(0, 0, w, h);
+                for (let i = emojiRainParticles.length - 1; i >= 0; i--) {
+                    const p = emojiRainParticles[i];
+                    p.x += p.vx;
+                    p.y += p.vy;
+                    p.rot += p.vRot;
+
+                    ctx.save();
+                    ctx.translate(p.x, p.y);
+                    ctx.rotate(p.rot);
+                    ctx.font = `${p.size}px sans-serif`;
+                    ctx.textAlign = "center";
+                    ctx.fillText(p.emoji, 0, 0);
+                    ctx.restore();
+
+                    if (p.y > h + 50) {
+                        emojiRainParticles.splice(i, 1);
+                    }
+                }
+
+                if (emojiRainParticles.length > 0) {
+                    emojiRainAnimId = requestAnimationFrame(step);
+                } else {
+                    emojiRainAnimId = null;
+                    ctx.clearRect(0, 0, w, h);
+                }
+            }
+            emojiRainAnimId = requestAnimationFrame(step);
         }
 
         /**
@@ -2923,56 +2846,95 @@
          * 8. INTERAKTIVE KARTE (SLIDE 5)
          * =========================================================================
          */
-        function initOrUpdateMap() {
+        let activeMapPlaceIdx = -1;
+        let mapResizeObserver = null;
+
+        function initOrUpdateMap(skipRebuild = false) {
             const mapEl = document.getElementById("wrapped-map");
+            const wrapperEl = document.getElementById("map-wrapper");
             const pillsEl = document.getElementById("map-places-pills");
             if (!mapEl || typeof L === "undefined") return;
 
             const places = isSexyTheme ? sexyPlaces : normalPlaces;
             if (!wrappedMap) {
-                wrappedMap = L.map("wrapped-map", { zoomControl: false }).setView([47.331, 9.599], 14);
+                wrappedMap = L.map("wrapped-map", {
+                    zoomControl: false,
+                    attributionControl: false
+                }).setView([47.331, 9.599], 14);
+
                 L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
                     maxZoom: 19
                 }).addTo(wrappedMap);
+
+                if (wrapperEl && typeof ResizeObserver !== "undefined" && !mapResizeObserver) {
+                    mapResizeObserver = new ResizeObserver(() => {
+                        if (wrappedMap && currentSlide === 4) {
+                            wrappedMap.invalidateSize({ animate: false });
+                        }
+                    });
+                    mapResizeObserver.observe(wrapperEl);
+                }
+
+                window.addEventListener("resize", () => {
+                    if (wrappedMap && currentSlide === 4) {
+                        wrappedMap.invalidateSize({ animate: false });
+                    }
+                });
             }
 
-            setTimeout(() => wrappedMap.invalidateSize(), 60);
+            wrappedMap.invalidateSize({ animate: false });
 
-            mapMarkers.forEach(m => wrappedMap.removeLayer(m));
-            mapMarkers = [];
+            if (!skipRebuild) {
+                activeMapPlaceIdx = -1;
+                mapMarkers.forEach(m => wrappedMap.removeLayer(m));
+                mapMarkers = [];
 
-            const bounds = [];
-            places.forEach((p, idx) => {
-                if (typeof p.lat !== "number" || typeof p.lng !== "number") return;
-                const marker = L.marker([p.lat, p.lng]).addTo(wrappedMap);
-                const dateBadge = p.date ? `<div style="font-size:10px;color:#FBBF24;font-weight:700;margin-bottom:2px;">${escapeHtml(p.date)}</div>` : "";
-                marker.bindPopup(`
-                    <div style="min-width:150px;">
-                        ${dateBadge}
-                        <div style="font-weight:800;font-size:13px;margin-bottom:3px;">${escapeHtml(p.title)}</div>
-                        <div style="font-size:11px;color:#CBD5E1;line-height:1.35;">${escapeHtml(p.desc)}</div>
-                    </div>
-                `);
-                mapMarkers.push(marker);
-                bounds.push([p.lat, p.lng]);
-            });
+                places.forEach((p, idx) => {
+                    if (typeof p.lat !== "number" || typeof p.lng !== "number") return;
+                    const marker = L.marker([p.lat, p.lng]).addTo(wrappedMap);
 
-            if (bounds.length > 0) {
-                wrappedMap.fitBounds(bounds, { padding: [28, 28], maxZoom: 15 });
+                    const dateBadge = p.date ? `<div style="font-size:10px;color:#FBBF24;font-weight:700;margin-bottom:2px;">${escapeHtml(p.date)}</div>` : "";
+                    marker.bindPopup(`
+                        <div style="min-width:155px;max-width:210px;">
+                            ${dateBadge}
+                            <div style="font-weight:800;font-size:13px;margin-bottom:3px;">${escapeHtml(p.title)}</div>
+                            <div style="font-size:11px;color:#CBD5E1;line-height:1.35;">${escapeHtml(p.desc)}</div>
+                        </div>
+                    `);
+
+                    marker.on("click", () => {
+                        activeMapPlaceIdx = idx;
+                        const pillBtn = pillsEl.children[idx];
+                        if (pillBtn) pillBtn.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+                    });
+
+                    mapMarkers.push(marker);
+                });
+
+                pillsEl.innerHTML = places.map((p, idx) => `
+                    <button type="button" onclick="focusMapPlace(${idx})" class="px-3 py-1.5 rounded-full bg-surface hover:bg-surfaceLight border border-slate-700 text-xs font-semibold text-slate-200 whitespace-nowrap shrink-0 transition-colors">
+                        📍 ${escapeHtml(p.title)}
+                    </button>
+                `).join("");
             }
 
-            pillsEl.innerHTML = places.map((p, idx) => `
-                <button type="button" onclick="focusMapPlace(${idx})" class="px-3 py-1.5 rounded-full bg-surface hover:bg-surfaceLight border border-slate-700 text-xs font-semibold text-slate-200 whitespace-nowrap shrink-0 transition-colors">
-                    📍 ${escapeHtml(p.title)}
-                </button>
-            `).join("");
+            const bounds = places
+                .filter(p => typeof p.lat === "number" && typeof p.lng === "number")
+                .map(p => [p.lat, p.lng]);
+
+            if (bounds.length > 0 && activeMapPlaceIdx === -1) {
+                wrappedMap.fitBounds(bounds, { padding: [30, 30], maxZoom: 15, animate: false });
+            }
         }
 
         function focusMapPlace(idx) {
             const places = isSexyTheme ? sexyPlaces : normalPlaces;
             const p = places[idx];
             if (!p || !wrappedMap) return;
-            wrappedMap.setView([p.lat, p.lng], 16, { animate: true });
+
+            activeMapPlaceIdx = idx;
+            wrappedMap.invalidateSize({ animate: false });
+            wrappedMap.flyTo([p.lat, p.lng], 16, { duration: 0.55 });
             if (mapMarkers[idx]) {
                 mapMarkers[idx].openPopup();
             }
